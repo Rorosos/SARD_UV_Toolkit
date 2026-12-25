@@ -2,17 +2,19 @@
 
 
 def register():
-    from . import diagnostics, i18n, island_ui, operators
+    from . import bleed_ui, diagnostics, i18n, island_ui, operators
 
     i18n.register()
     operators.register()
     island_ui.register()
     diagnostics.register()
+    bleed_ui.register()
 
 
 def unregister():
-    from . import diagnostics, i18n, island_ui, operators
+    from . import bleed_ui, diagnostics, i18n, island_ui, operators
 
+    bleed_ui.unregister()
     diagnostics.unregister()
     island_ui.unregister()
     operators.unregister()

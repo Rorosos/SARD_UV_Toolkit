@@ -4,7 +4,7 @@ A Blender extension for dense UV packing, island diagnostics, and UV cluster man
 
 AI-assisted coding
 
-**[Download SARD UV Toolkit 1.5.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip)**
+**[Download SARD UV Toolkit 1.6.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.0.zip)**
 
 ## Installation
 
@@ -16,6 +16,20 @@ AI-assisted coding
 Use the language selector in the sidebar or the extension preferences. Available languages are English, Simplified Chinese, Hindi, Spanish, Arabic, French, Armenian, Brazilian Portuguese, and Russian.
 
 ## UV diagnostics
+
+### UV Bleed Preview
+
+In the UV Editor, press `N`, open **UV Bleed Preview**, and enable **Show risk zones**. Choose the texture resolution and set **Gap (px)**. The preview measures the shortest distance between island boundaries in texture pixels, accounting for width and height independently.
+
+Each translucent yellow band extends half the recommended gap from an island's boundary. Red marks the areas where two bands overlap. The recommendation follows the packing gap, with a minimum of 1 px.
+
+<img src="docs/images/uv-bleed-preview.png" width="1000" alt="Blender UV Bleed Preview showing yellow bands and red overlaps at gaps of 4 and 10 pixels against a 16-pixel recommendation">
+
+The labels show the **actual gap / recommended gap**. In this 512 × 512 example, the upper pair is 4 px apart and the lower pair is 10 px apart. Both fall below the 16 px recommendation. The sidebar reports the smallest gap and the number of affected pairs.
+
+**Select Risky Islands** selects the affected islands for inspection. The preview and selection preserve all UV coordinates. Members of the same Snap group are excluded from comparisons with each other. Enable **Ignore exact stacks** to exclude coincident outlines without Snap metadata.
+
+This overlay estimates risk. Actual texture bleeding also depends on filtering, mipmaps, and how the padding is filled.
 
 ### Detect and select subtle UV distortion
 
@@ -75,7 +89,7 @@ The UV layouts use the same view scale. The toolkit capture is from version 1.3.
 
 ## Requirements
 
-- **Blender 5.3.0 or newer.** Version 1.5.0 was tested with Blender 5.3.0 on Windows x64.
+- **Blender 5.3.0 or newer.** Version 1.6.0 was tested with Blender 5.3.0 on Windows x64.
 - **CPU.** A native Windows x64 module is included, with a Python fallback.
 - **GPU.** Blender compute shaders support OpenGL or Vulkan. CPU + GPU hybrid mode and direct CUDA are also available. CUDA requires a compatible NVIDIA GPU and driver.
 
