@@ -428,6 +428,41 @@ class UVIT_OT_pack(_UVOperator, bpy.types.Operator):
         self._cleanup(context)
 
 
+_lock_flags = {}
+_pending_locks = set()
+
+
+def _refresh_locks():
+    """Keep live edit-mesh access outside Blender's panel drawing callbacks."""
+    windows = {win.as_pointer(): win for win in bpy.context.window_manager.windows}
+    for key in _lock_flags.keys() - windows.keys():
+        del _lock_flags[key]
+    requested = _pending_locks.copy()
+    _pending_locks.clear()
+    for key in requested & windows.keys():
+        window = windows[key]
+        areas = [area for area in window.screen.areas if area.ui_type == "UV"]
+        if not areas:
+            continue
+        with bpy.context.temp_override(window=window, area=areas[0]):
+            context = bpy.context
+            if not data.is_uv_edit(context) or context.window_manager.uvit_runtime.running:
+                continue
+            flags = data.selection_locks(context)
+        if flags != _lock_flags.get(key, 0):
+            _lock_flags[key] = flags
+            for area in areas:
+                area.tag_redraw()
+
+
+def _panel_locks(context):
+    key = context.window.as_pointer()
+    _pending_locks.add(key)
+    if not bpy.app.timers.is_registered(_refresh_locks):
+        bpy.app.timers.register(_refresh_locks, first_interval=.08)
+    return _lock_flags.get(key, 0)
+
+
 class UVIT_PT_tools(bpy.types.Panel):
     bl_label = "SARD UV Toolkit"
     bl_space_type = "IMAGE_EDITOR"
@@ -469,7 +504,7 @@ class UVIT_PT_tools(bpy.types.Panel):
 
         locks = controls.box()
         locks.label(text=tr("Locks"), translate=False)
-        flags = 0 if runtime.running else data.selection_locks(context)
+        flags = 0 if runtime.running else _panel_locks(context)
         for which, label, bit in (("ROTATION", "Rotation", ROTATION), ("SCALE", "Size", SCALE),
                                   ("POSITION", "Position", POSITION)):
             locked = bool(flags & bit)
@@ -500,6 +535,10 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_refresh_locks):
+        bpy.app.timers.unregister(_refresh_locks)
+    _pending_locks.clear()
+    _lock_flags.clear()
     del bpy.types.WindowManager.uvit_runtime
     del bpy.types.Scene.uvit_settings
     for cls in reversed(_CLASSES):

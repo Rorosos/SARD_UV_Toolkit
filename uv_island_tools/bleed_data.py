@@ -1,5 +1,6 @@
 """Read-only, numeric UV snapshots for the preview timer."""
 
+from array import array
 from math import isfinite
 
 import bmesh
@@ -39,7 +40,38 @@ def _triangles(points):
     return tuple(triangles)
 
 
-def _read_faces(bm, uv, sync):
+def _read_faces(mesh, name, sync):
+    """Read a temporary Mesh in bulk, without retaining live edit-mode loops."""
+    layer = mesh.uv_layers.get(name)
+    if layer is None:
+        return {}
+    coordinates = array("f", [0.0]) * (2 * len(mesh.loops))
+    layer.uv.foreach_get("vector", coordinates)
+    edges = array("i", [0]) * len(mesh.loops)
+    vertices = array("i", [0]) * len(mesh.loops)
+    mesh.loops.foreach_get("edge_index", edges)
+    mesh.loops.foreach_get("vertex_index", vertices)
+    _, stack, cluster, _ = data._layer_names(name)
+    stacks = mesh.attributes.get(stack)
+    clusters = mesh.attributes.get(cluster)
+    faces = {}
+    for face in mesh.polygons:
+        if face.hide or (not sync and not face.select):
+            continue
+        indices = face.loop_indices
+        points = tuple(complex(coordinates[i * 2], coordinates[i * 2 + 1]) for i in indices)
+        if not all(isfinite(p.real) and isfinite(p.imag) for p in points):
+            raise ValueError("Invalid UV coordinates")
+        # Use the same orientation for the two uses of a shared edge.
+        links = tuple((edges[i], vertices[i] < vertices[indices[(j + 1) % len(indices)]])
+                      for j, i in enumerate(indices))
+        index = face.index
+        faces[index] = (points, links, stacks.data[index].value if stacks else b"",
+                        clusters.data[index].value if clusters else b"")
+    return faces
+
+
+def _read_modified_faces(bm, uv, sync):
     _, stack, cluster, _ = data._layer_names(uv.name)
     stacks = bm.faces.layers.string.get(stack)
     clusters = bm.faces.layers.string.get(cluster)
@@ -128,16 +160,31 @@ class Snapshot:
     def update(self, context):
         meshes = {}
         sync = context.tool_settings.use_uv_select_sync
+        depsgraph = context.evaluated_depsgraph_get()
         for obj in context.objects_in_mode_unique_data:
             if obj.type != "MESH":
                 continue
             mesh = obj.data
-            bm = bmesh.from_edit_mesh(mesh)
-            uv = bm.loops.layers.uv.active
+            uv = mesh.uv_layers.active
             if uv is None:
                 continue
             key = mesh.as_pointer(), uv.name
-            faces = _read_faces(bm, uv, sync)
+            if any(mod.show_viewport and mod.show_in_editmode for mod in obj.modifiers):
+                # Evaluated modifiers can change face indices. Use an independent
+                # edit mesh copy so selection still refers to the original faces.
+                copy = bmesh.from_edit_mesh(mesh).copy()
+                try:
+                    faces = _read_modified_faces(copy, copy.loops.layers.uv.get(uv.name), sync)
+                finally:
+                    copy.free()
+            else:
+                # The original Mesh can contain stale UVs until Edit Mode ends.
+                evaluated = obj.evaluated_get(depsgraph)
+                temporary = evaluated.to_mesh()
+                try:
+                    faces = _read_faces(temporary, uv.name, sync)
+                finally:
+                    evaluated.to_mesh_clear()
             old_faces, old_groups, old_islands = self.meshes.get(key, (None, (), {}))
             if faces == old_faces:
                 meshes[key] = self.meshes[key]

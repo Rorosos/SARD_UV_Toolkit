@@ -413,22 +413,33 @@ def selection_locks(context):
     any_selected = False
     settings = context.tool_settings
     modes = _selection_modes(settings)
+    meshes = []
     for obj in context.objects_in_mode_unique_data:
-        bm = bmesh.from_edit_mesh(obj.data)
-        uv = bm.loops.layers.uv.active
+        edit = bmesh.from_edit_mesh(obj.data)
+        uv = edit.loops.layers.uv.active
         if uv is None:
             continue
-        layer = bm.faces.layers.int.get(_layer_names(uv.name)[0])
+        name = _layer_names(uv.name)[0]
+        meshes.append((edit, name))
+    # A fresh mesh has no locks. Never visit its live face loops.
+    if not any(edit.faces.layers.int.get(name) is not None for edit, name in meshes):
+        return 0
+    for edit, name in meshes:
         sync = settings.use_uv_select_sync
-        uv_selection_available = not sync or bm.uv_select_sync_valid
-        for face in bm.faces:
-            if face.hide or (not sync and not face.select):
-                continue
-            if _face_selected(face, uv_selection_available, modes):
-                common &= face[layer] if layer is not None else 0
-                any_selected = True
-                if not common:
-                    return 0
+        uv_selection_available = not sync or edit.uv_select_sync_valid
+        copy = edit.copy()
+        try:
+            layer = copy.faces.layers.int.get(name)
+            for face in copy.faces:
+                if face.hide or (not sync and not face.select):
+                    continue
+                if _face_selected(face, uv_selection_available, modes):
+                    common &= face[layer] if layer is not None else 0
+                    any_selected = True
+                    if not common:
+                        return 0
+        finally:
+            copy.free()
     return common if any_selected else 0
 
 

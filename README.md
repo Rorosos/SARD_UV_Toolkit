@@ -4,7 +4,7 @@ A Blender extension for dense UV packing, island diagnostics, and UV cluster man
 
 AI-assisted coding
 
-**[Download SARD UV Toolkit 1.6.2 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.2.zip)**
+**[Download SARD UV Toolkit 1.6.4 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.4.zip)**
 
 ## Installation
 
@@ -25,7 +25,7 @@ In the UV Editor, press `N`, open **UV Bleed Preview**, and enable **Show risk z
 - The preview has independent texture resolution and zone width controls. Each preset uses a per-side width of 2, 4, 8, 16 or 32 pixels at 512, 1024, 2048, 4096 or 8192 px respectively. The target gap is twice that width; you can adjust it manually.
 - Labels show the measured gap and recommended gap in texture pixels. Coincident outlines are treated as one footprint. **Select Risky Islands** selects affected islands without changing their UV coordinates.
 
-This visualizes a geometric risk estimate, not the exact mip level at which color bleeding will occur. Filtering, mipmaps, and texture padding also affect sampling. A test of repeated interactive movement after `Ctrl+Z` showed one case where a subsequent `G` move did not start; this remains under investigation. In 1.6.2, geometry-change notifications refresh a UV coordinate snapshot; collapsed or self-crossing faces are handled during movement. Repeated single-vertex movement was tested in both OpenGL and Vulkan, but the original reported crash has not been conclusively reproduced or fixed.
+This visualizes a geometric risk estimate, not the exact mip level at which color bleeding will occur. Filtering, mipmaps, and texture padding also affect sampling. A test of repeated interactive movement after `Ctrl+Z` showed one case where a subsequent `G` move did not start; this remains under investigation. Geometry-change notifications refresh a UV coordinate snapshot; collapsed or self-crossing faces are handled during movement. Version 1.6.4 moves selection reads out of the main panel draw callback after a crash was captured in the lock controls in 1.6.3. Repeated movement tests with and without rotation locks passed; the original user workflow still needs confirmation.
 
 ### Detect and select subtle UV distortion
 
@@ -85,7 +85,7 @@ The UV layouts use the same view scale. The toolkit capture is from version 1.3.
 
 ## Requirements
 
-- **Blender 5.3.0 or newer.** Version 1.6.2 was tested with Blender 5.3.1 on Windows x64.
+- **Blender 5.3.0 or newer.** Version 1.6.4 was tested with Blender 5.3.1 on Windows x64.
 - **CPU.** A native Windows x64 module is included, with a Python fallback.
 - **GPU.** Blender compute shaders support OpenGL or Vulkan. CPU + GPU hybrid mode and direct CUDA are also available. CUDA requires a compatible NVIDIA GPU and driver.
 
