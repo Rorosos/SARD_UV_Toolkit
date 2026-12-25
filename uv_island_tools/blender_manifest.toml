@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "uv_island_tools"
-version = "1.6.1"
+version = "1.6.2"
 name = "SARD UV Toolkit"
 tagline = "Pack, inspect and organize UV islands"
 maintainer = "SARD UV Toolkit contributors"

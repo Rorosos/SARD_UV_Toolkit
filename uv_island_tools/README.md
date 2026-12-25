@@ -30,7 +30,7 @@ Run these commands from the directory containing `blender_manifest.toml`.
 
 ```powershell
 blender --command extension validate
-blender --command extension build --output-filepath sard_uv_toolkit-1.6.1.zip
+blender --command extension build --output-filepath sard_uv_toolkit-1.6.2.zip
 ```
 
 To rebuild the native modules, open the Visual Studio x64 developer shell with the CUDA Toolkit installed. The packaged runtime modules are included in the ZIP.

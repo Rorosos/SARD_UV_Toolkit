@@ -31,7 +31,6 @@ class _State:
         self.preview = None
         self.dirty = True
         self.error = ""
-        self.moving = False
         self.source = None
 
     def refresh(self, context):
@@ -138,14 +137,11 @@ def _tick():
             key = window.as_pointer()
             active.add(key)
             state = _states.setdefault(key, _State())
-            # Modal transforms can change the live UVs between dependency graph updates.
-            moving = any(op.bl_idname.startswith("TRANSFORM_OT_") for op in window.modal_operators)
             source = (context.scene.as_pointer(), context.tool_settings.use_uv_select_sync,
                       tuple((obj.data.as_pointer(), obj.data.uv_layers.active_index)
                             for obj in context.objects_in_mode_unique_data if obj.type == "MESH"))
-            if not (state.dirty or moving or state.moving or source != state.source):
+            if not (state.dirty or source != state.source):
                 continue
-            state.moving = moving
             state.source = source
             try:
                 state.refresh(context)

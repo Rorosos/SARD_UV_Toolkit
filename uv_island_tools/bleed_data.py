@@ -3,18 +3,40 @@
 from math import isfinite
 
 import bmesh
-from mathutils.geometry import tessellate_polygon
 
 from . import blender_data as data
 from .bleed import Island
+from .geometry import polygon_area
+from .packing import cross
 
 
 def _triangles(points):
+    """Triangulate the numeric snapshot, including transient collapsed UV faces."""
     if len(points) == 3:
         return (points,)
-    # UV polygons may be concave. Preserve holes by tessellating each face separately.
-    vertices = [(p.real, p.imag, 0.0) for p in points]
-    return tuple(tuple(points[i] for i in tri) for tri in tessellate_polygon([vertices]))
+    ring = [p for i, p in enumerate(points) if p != points[i - 1]]
+    if len(ring) < 3 or not (area := polygon_area(ring)):
+        return ()
+    if area < 0:
+        ring.reverse()
+    triangles = []
+    while len(ring) > 3:
+        for i, b in enumerate(ring):
+            a, c = ring[i - 1], ring[(i + 1) % len(ring)]
+            if cross(b - a, c - a) <= 0:
+                continue
+            if any(cross(b - a, p - a) >= 0 and cross(c - b, p - b) >= 0
+                   and cross(a - c, p - c) >= 0 for p in ring if p not in (a, b, c)):
+                continue
+            triangles.append((a, b, c))
+            del ring[i]
+            break
+        else:
+            # A folded face can have no valid ear during a drag. Its outline
+            # still participates in the clearance check.
+            return ()
+    triangles.append(tuple(ring))
+    return tuple(triangles)
 
 
 def _read_faces(bm, uv, sync):
