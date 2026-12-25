@@ -4,7 +4,7 @@ A Blender extension for dense UV packing, island diagnostics, and UV cluster man
 
 AI-assisted coding
 
-**[Download SARD UV Toolkit 1.5.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip)**
+**[Download SARD UV Toolkit 1.6.1 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.1.zip)**
 
 ## Installation
 
@@ -16,6 +16,16 @@ AI-assisted coding
 Use the language selector in the sidebar or the extension preferences. Available languages are English, Simplified Chinese, Hindi, Spanish, Arabic, French, Armenian, Brazilian Portuguese, and Russian.
 
 ## UV diagnostics
+
+### UV Bleed Preview
+
+In the UV Editor, press `N`, open **UV Bleed Preview**, and enable **Show risk zones**. The preview updates as UV islands move.
+
+- **Risk zones** shows translucent yellow bands around visible island boundaries. **Risky areas** fills both islands in each affected pair. Red highlights areas where the bands overlap.
+- The preview has independent texture resolution and zone width controls. Each preset uses a per-side width of 2, 4, 8, 16 or 32 pixels at 512, 1024, 2048, 4096 or 8192 px respectively. The target gap is twice that width; you can adjust it manually.
+- Labels show the measured gap and recommended gap in texture pixels. Coincident outlines are treated as one footprint. **Select Risky Islands** selects affected islands without changing their UV coordinates.
+
+This visualizes a geometric risk estimate, not the exact mip level at which color bleeding will occur. Filtering, mipmaps, and texture padding also affect sampling. A test of repeated interactive movement after `Ctrl+Z` showed one case where a subsequent `G` move did not start; this remains under investigation.
 
 ### Detect and select subtle UV distortion
 
@@ -75,7 +85,7 @@ The UV layouts use the same view scale. The toolkit capture is from version 1.3.
 
 ## Requirements
 
-- **Blender 5.3.0 or newer.** Version 1.5.0 was tested with Blender 5.3.0 on Windows x64.
+- **Blender 5.3.0 or newer.** Version 1.6.1 was tested with Blender 5.3.1 on Windows x64.
 - **CPU.** A native Windows x64 module is included, with a Python fallback.
 - **GPU.** Blender compute shaders support OpenGL or Vulkan. CPU + GPU hybrid mode and direct CUDA are also available. CUDA requires a compatible NVIDIA GPU and driver.
 

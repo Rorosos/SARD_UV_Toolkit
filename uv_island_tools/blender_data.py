@@ -191,6 +191,33 @@ class Snapshot:
         )
 
 
+def uv_components(face_edges):
+    """Return each connected set of faces and its unshared UV edges."""
+    parents = list(range(len(face_edges)))
+    edge_faces = defaultdict(list)
+
+    def root(index):
+        while index != parents[index]:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    for index, edges in enumerate(face_edges):
+        for key in edges:
+            neighbors = edge_faces[key]
+            if neighbors:
+                a, b = sorted((root(index), root(neighbors[0])))
+                parents[b] = a
+            neighbors.append(index)
+    components = defaultdict(list)
+    for index in range(len(face_edges)):
+        components[root(index)].append(index)
+    for indices in components.values():
+        boundary = tuple((edge[1], edge[2]) for i in indices for edge in face_edges[i]
+                         if len(edge_faces[edge]) == 1)
+        yield tuple(indices), boundary
+
+
 def _mesh_islands(obj, settings):
     mesh = obj.data
     bm = bmesh.from_edit_mesh(mesh)
@@ -215,24 +242,8 @@ def _mesh_islands(obj, settings):
     members = [face[stack_layer] if stack_layer is not None else b"" for face in faces]
     clusters = [face[cluster_layer] if cluster_layer is not None else b"" for face in faces]
     flags = [face[flags_layer] if flags_layer is not None else 0 for face in faces]
-    parents = list(range(len(faces)))
-    component_member = members.copy()
     points = {}
     per_face_edges = [[] for _ in faces]
-    edge_faces = defaultdict(list)
-
-    def root(index):
-        while index != parents[index]:
-            parents[index] = parents[parents[index]]
-            index = parents[index]
-        return index
-
-    def join(left, right):
-        a, b = sorted((root(left), root(right)))
-        if a == b or component_member[a] != component_member[b] or clusters[a] != clusters[b]:
-            return
-        parents[b] = a
-        component_member[a] = component_member[a] or component_member[b]
 
     for face in faces:
         for loop in face.loops:
@@ -245,16 +256,7 @@ def _mesh_islands(obj, settings):
             a, b = points[loop], points[loop.link_loop_next]
             if loop.vert != loop.edge.verts[0]:
                 a, b = b, a
-            key = (loop.edge, a, b)
-            neighbors = edge_faces[key]
-            for neighbor in neighbors:
-                join(neighbor, face.index)
-            neighbors.append(face.index)
-            per_face_edges[face.index].append(key)
-
-    components = defaultdict(list)
-    for index in range(len(faces)):
-        components[root(index)].append(index)
+            per_face_edges[face.index].append((loop.edge, a, b, members[face.index], clusters[face.index]))
     face_triangles = defaultdict(list)
     spatial_triangles = defaultdict(list)
     world = obj.matrix_world.to_3x3()
@@ -265,14 +267,11 @@ def _mesh_islands(obj, settings):
         spatial_triangles[index].append(tuple(coords[loop.vert.index] for loop in loops))
 
     islands = []
-    for start, indices in components.items():
+    for indices, boundary in uv_components(per_face_edges):
+        start = indices[0]
         visible = tuple(i for i in indices if not faces[i].hide and (sync or faces[i].select))
         selected = any(_face_selected(faces[i], uv_selection_available, modes) for i in visible)
         active = active_face is not None and active_face.index in visible
-        boundary = tuple(
-            (edge[1], edge[2]) for i in indices for edge in per_face_edges[i]
-            if sum(root(other) == start for other in edge_faces[edge]) == 1
-        )
         triangles = tuple(tri for i in indices for tri in face_triangles[i])
         spatial = tuple(tri for i in indices for tri in spatial_triangles[i])
         corners = [points[loop] for i in indices for loop in faces[i].loops]
@@ -289,7 +288,7 @@ def _mesh_islands(obj, settings):
             lock_bits |= flags[index]
         islands.append(Island(
             state, tuple(indices), visible, bool(visible) and all(not faces[i].hide for i in indices),
-            selected, active, triangles, boundary, area, center, lock_bits, component_member[start],
+            selected, active, triangles, boundary, area, center, lock_bits, members[start],
             clusters[start], ignore_layer is not None and any(faces[i][ignore_layer] for i in indices),
             UVTopology(tuple(nodes), face_cycles), spatial,
         ))
@@ -388,6 +387,10 @@ def select_islands(islands, settings, clear=(), select=True):
         by_mesh[island.state.mesh].extend(island.visible_faces)
     for island in clear:
         clear_by_mesh[island.state.mesh].extend(island.visible_faces)
+    select_faces(by_mesh, clear_by_mesh, settings, select)
+
+
+def select_faces(by_mesh, clear_by_mesh, settings, select=True):
     for mesh in by_mesh.keys() | clear_by_mesh.keys():
         bm = bmesh.from_edit_mesh(mesh)
         sync = settings.use_uv_select_sync

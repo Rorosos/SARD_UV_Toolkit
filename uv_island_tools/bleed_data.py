@@ -1,0 +1,130 @@
+"""Read-only, numeric UV snapshots for the preview timer."""
+
+from math import isfinite
+
+import bmesh
+from mathutils.geometry import tessellate_polygon
+
+from . import blender_data as data
+from .bleed import Island
+
+
+def _triangles(points):
+    if len(points) == 3:
+        return (points,)
+    # UV polygons may be concave. Preserve holes by tessellating each face separately.
+    vertices = [(p.real, p.imag, 0.0) for p in points]
+    return tuple(tuple(points[i] for i in tri) for tri in tessellate_polygon([vertices]))
+
+
+def _read_faces(bm, uv, sync):
+    _, stack, cluster, _ = data._layer_names(uv.name)
+    stacks = bm.faces.layers.string.get(stack)
+    clusters = bm.faces.layers.string.get(cluster)
+    faces = {}
+    for index, face in enumerate(bm.faces):
+        if face.hide or (not sync and not face.select):
+            continue
+        loops = tuple(face.loops)
+        points = tuple(complex(*loop[uv].uv) for loop in loops)
+        if not all(isfinite(p.real) and isfinite(p.imag) for p in points):
+            raise ValueError("Invalid UV coordinates")
+        # Edge identities are used only for joining faces within this read.
+        links = tuple((hash(loop.edge), loop.vert == loop.edge.verts[0]) for loop in loops)
+        faces[index] = (points, links, face[stacks] if stacks else b"", face[clusters] if clusters else b"")
+    return faces
+
+
+def _topology(faces):
+    indices = tuple(faces)
+    face_edges = []
+    edge_uses = {}
+    for face, (points, links, stack, cluster) in faces.items():
+        edges = []
+        for i, (edge_id, forward) in enumerate(links):
+            a, b = points[i], points[(i + 1) % len(points)]
+            key = (edge_id, a, b, stack, cluster) if forward else (edge_id, b, a, stack, cluster)
+            edges.append(key)
+            edge_uses.setdefault(key, []).append((face, i))
+        face_edges.append(edges)
+    groups = []
+    for indices_in_mesh, _ in data.uv_components(face_edges):
+        members = tuple(indices[i] for i in indices_in_mesh)
+        border = tuple(edge_uses[edge][0] for i in indices_in_mesh for edge in face_edges[i]
+                       if len(edge_uses[edge]) == 1)
+        groups.append((members, border))
+    return groups
+
+
+def _same_connections(faces, old_faces):
+    if old_faces is None or faces.keys() != old_faces.keys():
+        return False
+    changed = set()
+    for index, row in faces.items():
+        if row[1:] != old_faces[index][1:]:
+            return False
+        if row[0] != old_faces[index][0]:
+            changed.update(edge for edge, _ in row[1])
+    # A UV edit can open or close a seam without changing the mesh topology.
+    # Compare which face edges meet, ignoring the absolute position of each join.
+    def joins(rows):
+        used = {}
+        for index, (points, links, stack, cluster) in rows.items():
+            for i, (edge, forward) in enumerate(links):
+                if edge not in changed:
+                    continue
+                a, b = points[i], points[(i + 1) % len(points)]
+                key = (edge, (a, b) if forward else (b, a), stack, cluster)
+                used.setdefault(key, []).append(index)
+        return {(key[0], tuple(indices)) for key, indices in used.items() if len(indices) > 1}
+
+    return joins(faces) == joins(old_faces)
+
+
+def _build_islands(mesh_id, faces, old_faces, old_groups, previous):
+    groups = old_groups if _same_connections(faces, old_faces) else _topology(faces)
+    islands = {}
+    for members, border in groups:
+        if members in previous and all(faces[i] == old_faces[i] for i in members):
+            islands[members] = previous[members]
+            continue
+        boundary = tuple((faces[i][0][j], faces[i][0][(j + 1) % len(faces[i][0])]) for i, j in border)
+        triangles = tuple(tri for i in members for tri in _triangles(faces[i][0]))
+        if not triangles:
+            triangles = tuple((p, p, p) for i in members for p in faces[i][0])
+        island = Island((mesh_id, members[0]), boundary, triangles, members)
+        islands[members] = island
+    return groups, islands
+
+
+class Snapshot:
+    """Keep immutable coordinates and topology only, never BMesh or RNA handles."""
+
+    def __init__(self):
+        self.meshes = {}
+
+    def update(self, context):
+        meshes = {}
+        sync = context.tool_settings.use_uv_select_sync
+        for obj in context.objects_in_mode_unique_data:
+            if obj.type != "MESH":
+                continue
+            mesh = obj.data
+            bm = bmesh.from_edit_mesh(mesh)
+            uv = bm.loops.layers.uv.active
+            if uv is None:
+                continue
+            key = mesh.as_pointer(), uv.name
+            faces = _read_faces(bm, uv, sync)
+            old_faces, old_groups, old_islands = self.meshes.get(key, (None, (), {}))
+            if faces == old_faces:
+                meshes[key] = self.meshes[key]
+            else:
+                meshes[key] = (faces, *_build_islands(key[0], faces, old_faces, old_groups, old_islands))
+        if meshes.keys() == self.meshes.keys() and all(meshes[k] is self.meshes[k] for k in meshes):
+            return False
+        self.meshes = meshes
+        return True
+
+    def islands(self):
+        return [island for _, _, islands in self.meshes.values() for island in islands.values()]
