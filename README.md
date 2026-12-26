@@ -6,6 +6,10 @@ AI-assisted coding
 
 **[Download SARD UV Toolkit 1.5.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip)**
 
+**[Download SARD UV Toolkit 1.6.5 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.5.zip)** — **Experimental**
+
+The experimental build adds UV Bleed Preview. In the UV Editor sidebar, open **UV Bleed Preview** and enable **Show risk zones** to inspect spacing between islands.
+
 ## Installation
 
 1. Download the ZIP.
