@@ -4,20 +4,41 @@ A Blender extension for dense UV packing, island diagnostics, and UV cluster man
 
 AI-assisted coding
 
-**[Download SARD UV Toolkit 1.5.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip)**
-
-**[Download SARD UV Toolkit 1.6.5 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.5.zip)** — **Experimental**
-
-The experimental build adds UV Bleed Preview. In the UV Editor sidebar, open **UV Bleed Preview** and enable **Show risk zones** to inspect spacing between islands.
+| Version | Installer | Features |
+| --- | --- | --- |
+| **1.5.0 · Stable** | [Download ZIP](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip) | Packing, clusters and UV diagnostics |
+| **1.6.7 Beta 1 · Experimental** | [Download ZIP](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.7-beta.1.zip) | Unified sidebar, 22 tool icons, automatic Snap clusters and live UV Bleed Preview |
 
 ## Installation
 
-1. Download the ZIP.
+1. Choose one ZIP above. Both builds use the same extension ID, so installing one replaces the other.
 2. In Blender, open **Edit → Preferences → Get Extensions**.
 3. Open the menu in the upper-right corner, choose **Install from Disk…**, and select the ZIP.
 4. Open a mesh with a UV map in **Edit Mode**. Press `N` in the **UV Editor** and open **SARD UV Toolkit**.
 
 Use the language selector in the sidebar or the extension preferences. Available languages are English, Simplified Chinese, Hindi, Spanish, Arabic, French, Armenian, Brazilian Portuguese, and Russian.
+
+## What's new in 1.6.7 Beta 1
+
+The **SARD UV Toolkit** tab now groups the tools into two collapsible sections. The sidebar uses 22 compact tool icons. The language selector sits below both sections.
+
+### Packing
+
+- **Select Similar** finds all matching groups among visible islands, even when nothing is selected.
+- **Snap** automatically creates a cluster for each matching group. **Clear Snap** removes automatic clusters and preserves manually merged clusters.
+- A check mark and a highlighted button show which **Rotation**, **Size** and **Position** locks are active.
+
+[![Packing panel with all three locks enabled and two UV islands in one cluster](docs/images/icons-packing-en.png)](docs/images/icons-packing-en.png)
+
+### Diagnostics and UV Bleed Preview
+
+Open **Diagnostics** to inspect UV stretch, stray vertices and self-intersections. **Find Stray Vertices** flashes a ring three times around each detected point.
+
+Enable **Show risk zones** and choose the texture resolution. Adjust **Zone width (px)** per side or use the reset icon to restore the preset. **Risk zones** draws a band around each island. **Risky areas** highlights both islands in each affected pair and marks the overlap in red. **Select Risky Islands** selects the affected islands without moving them.
+
+[![Diagnostics showing UV stretch results and a 6.40 px gap against a recommended 12 px at 512 × 512](docs/images/icons-diagnostics-en.png)](docs/images/icons-diagnostics-en.png)
+
+In this example, a 6 px band on each side requires a 12 px gap. The measured gap is 6.40 px. The preview updates as you move UVs and counts exactly stacked outlines as one footprint. Actual bleeding also depends on filtering, mipmaps and how padding is filled.
 
 ## UV diagnostics
 
@@ -79,12 +100,15 @@ The UV layouts use the same view scale. The toolkit capture is from version 1.3.
 
 ## Requirements
 
-- **Blender 5.3.0 or newer.** Version 1.5.0 was tested with Blender 5.3.0 on Windows x64.
+- **Blender 5.3.0 or newer.** On Windows x64, we tested 1.5.0 with Blender 5.3.0 and 1.6.7 Beta 1 with Blender 5.3.1.
 - **CPU.** A native Windows x64 module is included, with a Python fallback.
 - **GPU.** Blender compute shaders support OpenGL or Vulkan. CPU + GPU hybrid mode and direct CUDA are also available. CUDA requires a compatible NVIDIA GPU and driver.
 
 ## Source and feedback
 
-See the [extension source and build instructions](uv_island_tools/) or [open an issue](https://github.com/Rorosos/SARD_UV_Toolkit/issues).
+- [Stable source and build instructions](uv_island_tools/)
+- [Experimental source and build instructions](experimental/uv_island_tools/)
+- [Earlier experimental installer (1.6.5)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.5.zip)
+- [Report an issue](https://github.com/Rorosos/SARD_UV_Toolkit/issues)
 
 [GNU GPL-3.0-or-later](LICENSE)
