@@ -3,11 +3,13 @@
 import math
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty,
+                       IntVectorProperty, PointerProperty, StringProperty)
 
 from . import blender_data as data
 from .geometry import stretch_percent
 from .i18n import enum_items, tr
+from .icons import icon_id
 from .operators import _UVOperator
 
 
@@ -31,9 +33,11 @@ class UVIT_IslandLists(bpy.types.PropertyGroup):
     cluster_index: IntProperty(min=0)
     stretch: CollectionProperty(type=UVIT_StretchRow)
     stretch_index: IntProperty(min=0)
+    checked_at: StringProperty(options={"SKIP_SAVE"})
+    counts: IntVectorProperty(size=4, min=0, options={"SKIP_SAVE"})
 
 
-def _refresh_clusters(state, snapshot, active=b""):
+def refresh_clusters(state, snapshot, active=b""):
     state.clusters.clear()
     state.cluster_index = 0
     for index, cluster in enumerate(snapshot.clusters):
@@ -54,7 +58,7 @@ def _cluster_updates(snapshot, action, active):
         islands = [island for group in groups for island in group.islands]
         if len({i.snap_id or i.key for i in islands}) < 2:
             raise ValueError("Select at least two islands or Snap groups.")
-        existing = {island.cluster_id for island in islands if island.cluster_id}
+        existing = {i.cluster_id for i in islands if i.cluster_id and i.cluster_id != i.snap_id}
         token = active if active in existing else min(existing) if existing else data.group_token()
         return {i.key: data.membership(token, i.cluster) for i in islands if i.cluster_id != token}, token
 
@@ -68,9 +72,11 @@ def _cluster_updates(snapshot, action, active):
                 not group.available for group in selected if any(i.key in leaving for i in group.islands)):
             raise ValueError("Open all affected clusters and Snap groups.")
         for cluster in touched:
-            if len({i.snap_id or i.key for i in cluster.islands if i.key not in leaving}) < 2:
-                leaving.update(i.key for i in cluster.islands)
-        return dict.fromkeys(leaving, b""), active
+            remaining = [i for i in cluster.islands if i.key not in leaving]
+            if len({i.snap_id or i.key for i in remaining}) < 2:
+                leaving.update(i.key for i in remaining)
+        return {i.key: data.membership(i.snap_id, i.cluster) if i.snap_id and i.cluster_id != i.snap_id else b""
+                for i in snapshot.islands if i.key in leaving}, active
 
     cluster = clusters.get(active)
     if cluster is None or not cluster.available:
@@ -113,7 +119,7 @@ class UVIT_OT_cluster(_UVOperator, bpy.types.Operator):
                     return self.warn("All selected islands already belong to this cluster.")
                 data.apply_changes(snapshot.islands, clusters=updates)
                 snapshot = data.read_snapshot(context)
-            _refresh_clusters(state, snapshot, active)
+            refresh_clusters(state, snapshot, active)
         except ValueError as error:
             return self.warn(str(error))
         return {"FINISHED"}
@@ -126,28 +132,46 @@ class UVIT_UL_clusters(bpy.types.UIList):
         row.label(text=str(item.count), icon="NONE" if item.available else "LOCKED")
 
 
-class UVIT_PT_clusters(bpy.types.Panel):
-    bl_label = ""
-    bl_space_type = "IMAGE_EDITOR"
-    bl_region_type = "UI"
-    bl_parent_id = "UVIT_PT_tools"
-    bl_options = {"DEFAULT_CLOSED"}
+def draw_clusters(layout, context):
+    layout.enabled = not context.window_manager.uvit_runtime.running
+    state = context.window_manager.uvit_island_lists
+    layout.operator(UVIT_OT_cluster.bl_idname, text=tr("Merge into Cluster"), translate=False,
+                    icon_value=icon_id("cluster_merge")).action = "MERGE"
+    row = layout.row(align=True)
+    row.label(text=tr("Cluster / islands"), translate=False)
+    row.operator(UVIT_OT_cluster.bl_idname, text="", icon_value=icon_id("cluster_refresh")).action = "REFRESH"
+    layout.template_list(UVIT_UL_clusters.__name__, "", state, "clusters", state, "cluster_index", rows=3)
+    for action, label, icon in (("SELECT", "Select Cluster", "cluster_select"),
+                                ("REMOVE", "Remove Selected", "cluster_remove"),
+                                ("DISSOLVE", "Disband Cluster", "cluster_disband")):
+        layout.operator(UVIT_OT_cluster.bl_idname, text=tr(label), translate=False,
+                        icon_value=icon_id(icon)).action = action
 
-    def draw_header(self, _context):
-        self.layout.label(text=tr("UV Clusters"), translate=False)
 
-    def draw(self, context):
-        layout = self.layout
-        layout.enabled = not context.window_manager.uvit_runtime.running
-        state = context.window_manager.uvit_island_lists
-        layout.operator(UVIT_OT_cluster.bl_idname, text=tr("Merge into Cluster"), translate=False).action = "MERGE"
-        row = layout.row(align=True)
-        row.label(text=tr("Cluster / islands"), translate=False)
-        row.operator(UVIT_OT_cluster.bl_idname, text="", icon="FILE_REFRESH").action = "REFRESH"
-        layout.template_list(UVIT_UL_clusters.__name__, "", state, "clusters", state, "cluster_index", rows=3)
-        for action, label in (("SELECT", "Select Cluster"), ("REMOVE", "Remove Selected"),
-                              ("DISSOLVE", "Disband Cluster")):
-            layout.operator(UVIT_OT_cluster.bl_idname, text=tr(label), translate=False).action = action
+def stretch_matches(scene, islands):
+    settings = scene.uvit_settings
+    aspect = settings.texture_width / settings.texture_height
+    threshold = scene.uvit_stretch_threshold
+    matches = []
+    for island in islands:
+        percent = stretch_percent(island.spatial_triangles, island.triangles, aspect)
+        if percent is not None and percent + 1e-8 >= threshold:
+            matches.append((percent, island))
+    matches.sort(key=lambda entry: -entry[0])
+    return matches
+
+
+def refresh_stretch(state, matches):
+    state.stretch.clear()
+    state.stretch_index = 0
+    for percent, island in matches:
+        row = state.stretch.add()
+        row.mesh = island.state.mesh.name_full
+        row.uv_name = island.state.uv_name
+        row.topology = island.topology_key
+        row.first_face = island.faces[0]
+        row.percent = "∞" if math.isinf(percent) else f"{percent:.1f}%"
+        row.ignored = island.stretch_ignored
 
 
 class UVIT_OT_stretch_scan(_UVOperator, bpy.types.Operator):
@@ -158,31 +182,12 @@ class UVIT_OT_stretch_scan(_UVOperator, bpy.types.Operator):
 
     def execute(self, context):
         state = context.window_manager.uvit_island_lists
-        settings = context.scene.uvit_settings
-        aspect = settings.texture_width / settings.texture_height
-        threshold = context.scene.uvit_stretch_threshold
         try:
-            snapshot = data.read_snapshot(context)
-            matches = []
-            for island in snapshot.islands:
-                if not island.visible_faces:
-                    continue
-                percent = stretch_percent(island.spatial_triangles, island.triangles, aspect)
-                if percent is not None and percent + 1e-8 >= threshold:
-                    matches.append((percent, island))
-            matches.sort(key=lambda entry: -entry[0])
+            visible = data.visible_islands(context)
+            matches = stretch_matches(context.scene, visible)
             selected = [island for _, island in matches if not island.stretch_ignored]
-            data.select_islands(selected, context.tool_settings, clear=snapshot.islands)
-            state.stretch.clear()
-            state.stretch_index = 0
-            for percent, island in matches:
-                row = state.stretch.add()
-                row.mesh = island.state.mesh.name_full
-                row.uv_name = island.state.uv_name
-                row.topology = island.topology_key
-                row.first_face = island.faces[0]
-                row.percent = "∞" if math.isinf(percent) else f"{percent:.1f}%"
-                row.ignored = island.stretch_ignored
+            data.select_islands(selected, context.tool_settings, clear=visible)
+            refresh_stretch(state, matches)
         except ValueError as error:
             return self.warn(str(error))
         self.report({"INFO"}, tr("Found: {count}. Selected: {selected}", count=len(matches), selected=len(selected)))
@@ -225,37 +230,27 @@ class UVIT_UL_stretch(bpy.types.UIList):
         row.label(text=f"{item.mesh} · {item.first_face + 1}")
         row.label(text=item.percent)
         row.operator(UVIT_OT_stretch_ignore.bl_idname, text="",
-                     icon="HIDE_ON" if item.ignored else "HIDE_OFF").row_index = index
+                     icon="NONE" if item.ignored else "HIDE_OFF",
+                     icon_value=icon_id("ignore") if item.ignored else 0).row_index = index
 
 
-class UVIT_PT_stretch(bpy.types.Panel):
-    bl_label = ""
-    bl_space_type = "IMAGE_EDITOR"
-    bl_region_type = "UI"
-    bl_category = "UV Stretch"
-
-    def draw_header(self, _context):
-        self.layout.label(text=tr("UV Stretch"), translate=False)
-
-    @classmethod
-    def poll(cls, context):
-        return data.is_uv_edit(context)
-
-    def draw(self, context):
-        layout = self.layout
-        layout.enabled = not context.window_manager.uvit_runtime.running
-        state = context.window_manager.uvit_island_lists
-        layout.prop(context.scene, "uvit_stretch_threshold", text=tr("Threshold"), translate=False)
-        layout.operator(UVIT_OT_stretch_scan.bl_idname, text=tr(UVIT_OT_stretch_scan.bl_label),
-                        icon="VIEWZOOM", translate=False)
+def draw_stretch(layout, context):
+    layout.enabled = not context.window_manager.uvit_runtime.running
+    state = context.window_manager.uvit_island_lists
+    layout.label(text=tr("UV Stretch"), translate=False)
+    layout.prop(context.scene, "uvit_stretch_threshold", text=tr("Threshold"), translate=False)
+    layout.operator(UVIT_OT_stretch_scan.bl_idname, text=tr(UVIT_OT_stretch_scan.bl_label),
+                    icon_value=icon_id("stretch"), translate=False)
+    if state.stretch:
         layout.label(text=tr("Island / stretch / ignore"), translate=False)
-        layout.template_list(UVIT_UL_stretch.__name__, "", state, "stretch", state, "stretch_index", rows=5)
+        layout.template_list(UVIT_UL_stretch.__name__, "", state, "stretch", state, "stretch_index",
+                             rows=min(3, len(state.stretch)))
 
 
 _CLASSES = (
     UVIT_ClusterRow, UVIT_StretchRow, UVIT_IslandLists,
-    UVIT_OT_cluster, UVIT_UL_clusters, UVIT_PT_clusters,
-    UVIT_OT_stretch_scan, UVIT_OT_stretch_ignore, UVIT_UL_stretch, UVIT_PT_stretch,
+    UVIT_OT_cluster, UVIT_UL_clusters,
+    UVIT_OT_stretch_scan, UVIT_OT_stretch_ignore, UVIT_UL_stretch,
 )
 
 

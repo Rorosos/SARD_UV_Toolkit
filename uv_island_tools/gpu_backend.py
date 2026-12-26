@@ -11,6 +11,11 @@ class GPUUnavailable(RuntimeError):
     pass
 
 
+# All three accelerators store row indices in float32. Beyond this limit
+# rounding can turn a valid triangle offset into an out-of-bounds read.
+_MAX_EXACT_ROWS = 1 << 24
+
+
 _SHADER = """
 struct Triangle {
     vec2 a;
@@ -187,6 +192,8 @@ class BatchedBackend:
             for pose in board.poses[count:]:
                 base = self.board_length
                 tree = pose.shape.tree
+                if base + len(tree) * 2 + len(pose.shape.triangles) * 3 > _MAX_EXACT_ROWS:
+                    raise GPUUnavailable("board exceeds exact geometry index range")
                 child_data = np.empty((len(tree) * 2, 4), dtype=np.float32)
                 triangle_base = base + len(child_data)
                 for index, node in enumerate(tree):
@@ -217,6 +224,8 @@ class BatchedBackend:
             for candidate in candidates:
                 key = id(candidate.shape)
                 if key not in entries:
+                    if length + len(candidate.shape.triangles) * 3 > _MAX_EXACT_ROWS:
+                        raise GPUUnavailable("candidates exceed exact geometry index range")
                     triangles = _triangle_data(candidate.shape)
                     geometry.append(triangles)
                     entries[key] = length, length + len(triangles)

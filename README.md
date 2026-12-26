@@ -4,47 +4,45 @@ A Blender extension for dense UV packing, island diagnostics, and UV cluster man
 
 AI-assisted coding
 
-| Version | Installer | Features |
-| --- | --- | --- |
-| **1.5.0 · Stable** | [Download ZIP](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip) | Packing, clusters and UV diagnostics |
-| **1.6.7 Beta 1 · Experimental** | [Download ZIP](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.7-beta.1.zip) | Unified sidebar, 22 tool icons, automatic Snap clusters and live UV Bleed Preview |
+**[Download SARD UV Toolkit 1.6.8 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.8.zip)** · Blender 5.3+
+
+[Previous versions](#previous-versions)
 
 ## Installation
 
-1. Choose one ZIP above. Both builds use the same extension ID, so installing one replaces the other.
+1. Download the 1.6.8 ZIP and leave it compressed. The installer uses the same extension ID as earlier versions.
 2. In Blender, open **Edit → Preferences → Get Extensions**.
 3. Open the menu in the upper-right corner, choose **Install from Disk…**, and select the ZIP.
 4. Open a mesh with a UV map in **Edit Mode**. Press `N` in the **UV Editor** and open **SARD UV Toolkit**.
 
 Use the language selector in the sidebar or the extension preferences. Available languages are English, Simplified Chinese, Hindi, Spanish, Arabic, French, Armenian, Brazilian Portuguese, and Russian.
 
-## What's new in 1.6.7 Beta 1
+## What's new in 1.6.8
 
-The **SARD UV Toolkit** tab now groups the tools into two collapsible sections. The sidebar uses 22 compact tool icons. The language selector sits below both sections.
+Open **Diagnostics → Check All** to run all four checks on visible UVs. The report shows when the check ran and leaves your UV layout, selection and overlay settings unchanged. Run it again after editing the layout or changing diagnostic settings.
 
-### Packing
+| Result | What it counts |
+| --- | --- |
+| Self-intersections | Edge crossings within a polygon and overlapping face pairs within an island. Each face pair counts once, even if several triangles overlap. |
+| Risk pairs | Pairs of island outlines closer than twice the zone width. Identical stacked outlines count as one footprint. |
+| Stray vertices | Redundant vertices along N-gon edges within the selected angle tolerance. |
+| Stretched islands | Islands at or above the stretch threshold, including those marked to skip selection. |
 
-- **Select Similar** finds all matching groups among visible islands, even when nothing is selected.
-- **Snap** automatically creates a cluster for each matching group. **Clear Snap** removes automatic clusters and preserves manually merged clusters.
-- A check mark and a highlighted button show which **Rotation**, **Size** and **Position** locks are active.
+**UV Stretch** is directly below the summary. Adjust the threshold and click **Find Stretched Islands** to select matching islands. The crossed eye keeps an island in the report while excluding it from automatic selection.
 
-[![Packing panel with all three locks enabled and two UV islands in one cluster](docs/images/icons-packing-en.png)](docs/images/icons-packing-en.png)
+[![Check All reports four self-intersections, one risk pair, one stray vertex and two stretched islands. The overlay shows a 3 px gap against a 4 px recommendation.](docs/images/diagnostics-1.6.8.png)](docs/images/diagnostics-1.6.8.png)
 
-### Diagnostics and UV Bleed Preview
+### UV Bleed Preview
 
-Open **Diagnostics** to inspect UV stretch, stray vertices and self-intersections. **Find Stray Vertices** flashes a ring three times around each detected point.
+Enable **Show risk zones** to see spacing update as you move UVs. Choose the texture resolution and set **Zone width (px)** per side. In the example above, a 2 px band on each side requires 4 px of clearance. The measured gap is 3 px.
 
-Enable **Show risk zones** and choose the texture resolution. Adjust **Zone width (px)** per side or use the reset icon to restore the preset. **Risk zones** draws a band around each island. **Risky areas** highlights both islands in each affected pair and marks the overlap in red. **Select Risky Islands** selects the affected islands without moving them.
-
-[![Diagnostics showing UV stretch results and a 6.40 px gap against a recommended 12 px at 512 × 512](docs/images/icons-diagnostics-en.png)](docs/images/icons-diagnostics-en.png)
-
-In this example, a 6 px band on each side requires a 12 px gap. The measured gap is 6.40 px. The preview updates as you move UVs and counts exactly stacked outlines as one footprint. Actual bleeding also depends on filtering, mipmaps and how padding is filled.
+**Risk zones** draws a band around each island. **Risky areas** highlights both islands in each affected pair and marks the overlap in red. **Select Risky Islands** selects the affected islands without moving them. Actual bleeding also depends on filtering, mipmaps and how padding is filled.
 
 ## UV diagnostics
 
 ### Detect and select subtle UV distortion
 
-In **UV Stretch**, set a threshold to find islands with directional distortion that can be difficult to see in the UV Editor. The results table lists visible islands at or above the threshold and selects them for inspection. Use the eye button to keep an island in the report while excluding it from automatic selection. The ignore flag is saved per UV map.
+Use **UV Stretch** to find directional distortion that can be difficult to see in the UV Editor. The ignore flag is saved per UV map.
 
 The reported percentage reflects the largest directional scale difference on any triangle in the island, accounting for the texture aspect ratio. A collapsed UV triangle can report `∞`.
 
@@ -58,19 +56,22 @@ The reported percentage reflects the largest directional scale difference on any
 
 ### Find redundant vertices on N-gon edges
 
-**Find Stray Vertices** selects vertices along straight N-gon edges where exactly two mesh edges meet. Use **Angle tolerance** to include near-collinear vertices. Inspect the selection in the UV Editor or 3D viewport before editing the mesh.
+**Find Stray Vertices** selects vertices along straight N-gon edges where exactly two mesh edges meet. A ring flashes three times around each detected point in the UV Editor. Use **Angle tolerance** to include near-collinear vertices. Inspect the selection in the UV Editor or 3D viewport before editing the mesh.
 
 <img src="docs/images/stray-vertices.png" width="680" alt="A redundant N-gon vertex marked in the UV Editor and 3D viewport">
 
 ## Packing, Snap, and clusters
 
 - **Pack Islands** evaluates different positions, angles, and island orders. It defaults to 100 passes and supports 1–1000. If the current placement is unsuitable, the packer tries randomized starts while honoring locks and padding. Press `Esc` to stop the search or `Ctrl+Z` to undo an applied layout.
-- **Select Similar** compares the number, positions, and connections of UV vertices, including those inside the outline. **Snap** aligns matching vertices to the reference and keeps the islands stacked during packing.
+- **Select Similar** finds all matching groups among visible islands, even with an empty selection. It compares the number, positions and connections of UV vertices, including those inside the outline.
+- **Snap** aligns matching vertices and creates a cluster for each stack. **Clear Snap** removes automatic clusters and preserves manually merged clusters.
 - **Merge into Cluster** creates a cluster, adds islands, or merges selected clusters. The **UV Clusters** table lets you select or disband a cluster. **Remove Selected** takes specific islands out of it. Packing transforms the cluster as a unit, preserving the relative placement of its members. Apply Snap before clustering if you want islands to overlap exactly.
 
 ### Preserve island rotation, size, and position
 
-Enable **Rotation**, **Size**, and **Position** independently to protect an island's orientation, dimensions, or placement during packing. A member's locks constrain its cluster. The same panel provides controls for texture resolution, pixel padding, search passes, compute backend, and overall scaling.
+Enable **Rotation**, **Size**, and **Position** independently to protect an island's orientation, dimensions, or placement during packing. A check mark and a highlighted button indicate an active lock. A member's locks constrain its cluster. The same panel provides controls for texture resolution, pixel padding, search passes, compute backend, and overall scaling.
+
+[![Packing panel with all three locks enabled and two UV islands in one cluster](docs/images/icons-packing-en.png)](docs/images/icons-packing-en.png)
 
 Unlocked island sizes are normalized by 3D surface area. Enable **Overall scale** to let the packer adjust the shared scale for better tile usage.
 
@@ -100,15 +101,16 @@ The UV layouts use the same view scale. The toolkit capture is from version 1.3.
 
 ## Requirements
 
-- **Blender 5.3.0 or newer.** On Windows x64, we tested 1.5.0 with Blender 5.3.0 and 1.6.7 Beta 1 with Blender 5.3.1.
+- **Blender 5.3.0 or newer.** Version 1.6.8 was tested with Blender 5.3.1 on Windows x64.
 - **CPU.** A native Windows x64 module is included, with a Python fallback.
 - **GPU.** Blender compute shaders support OpenGL or Vulkan. CPU + GPU hybrid mode and direct CUDA are also available. CUDA requires a compatible NVIDIA GPU and driver.
 
+## Previous versions
+
+- [1.5.0 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.5.0.zip)
+- [1.6.7 Beta 1 (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.7-beta.1.zip) · [Experimental source](experimental/uv_island_tools/)
+- [1.6.5 experimental (ZIP)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.5.zip)
+
 ## Source and feedback
 
-- [Stable source and build instructions](uv_island_tools/)
-- [Experimental source and build instructions](experimental/uv_island_tools/)
-- [Earlier experimental installer (1.6.5)](https://raw.githubusercontent.com/Rorosos/SARD_UV_Toolkit/main/downloads/sard_uv_toolkit-1.6.5.zip)
-- [Report an issue](https://github.com/Rorosos/SARD_UV_Toolkit/issues)
-
-[GNU GPL-3.0-or-later](LICENSE)
+[1.6.8 source and build instructions](uv_island_tools/) · [Report an issue](https://github.com/Rorosos/SARD_UV_Toolkit/issues) · [GNU GPL-3.0-or-later](LICENSE)

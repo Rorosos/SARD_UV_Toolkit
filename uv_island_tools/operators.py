@@ -1,6 +1,7 @@
 """Blender operators, scene settings and UV Editor panel."""
 
 import time
+from collections import defaultdict
 from random import getrandbits
 
 import bpy
@@ -12,6 +13,7 @@ from .cuda_backend import CudaBackend
 from .geometry import EPSILON, POSITION, ROTATION, SCALE, match_islands, vertex_correspondence
 from .gpu_backend import AutoBackend, GPUBackend, GPUUnavailable, HybridBackend
 from .i18n import draw_language, enum_items, tr
+from .icons import icon_id
 from .native_cpu import NativeCPUBackend
 
 
@@ -85,6 +87,29 @@ class _UVOperator:
         return tr(cls.bl_description)
 
 
+def _similar_islands(visible, tolerance):
+    """Find every island with a matching peer, independent of selection."""
+    buckets = defaultdict(list)
+    for island in visible:
+        signature = frozenset(island.topology.signature.items())
+        buckets[signature].append(island)
+    matched = set()
+    for peers in buckets.values():
+        if len(peers) < 2:
+            continue
+        for index, island in enumerate(peers):
+            if island.key in matched or not island.contour:
+                continue
+            for other_index, other in enumerate(peers):
+                # Earlier unmatched peers already checked every later candidate.
+                if other is island or (other_index < index and other.key not in matched):
+                    continue
+                if match_islands(island, other, tolerance) is not None:
+                    matched.update((island.key, other.key))
+                    break
+    return [island for island in visible if island.key in matched]
+
+
 class UVIT_OT_select_similar(_UVOperator, bpy.types.Operator):
     bl_idname = "uv.uvit_select_similar"
     bl_label = "Select Similar"
@@ -94,20 +119,13 @@ class UVIT_OT_select_similar(_UVOperator, bpy.types.Operator):
     def execute(self, context):
         try:
             snapshot = data.read_snapshot(context)
-            references = [island for island in snapshot.islands if island.selected and island.contour]
-            if not references:
-                return self.warn("Select an island with a closed UV outline.")
+            visible = [island for island in snapshot.islands if island.visible_faces]
             tolerance = context.scene.uvit_settings.tolerance / 100
-            matches = [
-                island for island in snapshot.islands if island.visible_faces and not island.selected
-                and any(match_islands(island, reference, tolerance) is not None for reference in references)
-            ]
-            if not matches:
-                return self.warn("No similar islands found.")
-            data.select_islands(matches, context.tool_settings)
+            matches = _similar_islands(visible, tolerance)
+            data.select_islands(matches, context.tool_settings, clear=visible)
         except ValueError as error:
             return self.warn(str(error))
-        self.report({"INFO"}, tr("Islands added to selection: {count}", count=len(matches)))
+        self.report({"INFO"}, tr("Islands found: {count}", count=len(matches)))
         return {"FINISHED"}
 
 
@@ -134,10 +152,17 @@ def _snap_vertices(source, reference, transform, tolerance):
     return targets
 
 
+def _commit_snap(context, snapshot, memberships, clusters, vertices=None, active=b""):
+    from .island_ui import refresh_clusters
+
+    data.apply_changes(snapshot.islands, uv_targets=vertices, memberships=memberships, clusters=clusters)
+    refresh_clusters(context.window_manager.uvit_island_lists, data.read_snapshot(context), active)
+
+
 class UVIT_OT_snap(_UVOperator, bpy.types.Operator):
     bl_idname = "uv.uvit_snap"
     bl_label = "Snap"
-    bl_description = "Align selected islands and keep them together as a Snap group"
+    bl_description = "Align matching islands and create a cluster for each Snap group"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -146,10 +171,11 @@ class UVIT_OT_snap(_UVOperator, bpy.types.Operator):
             tolerance = context.scene.uvit_settings.tolerance / 100
             selected = [group for group in snapshot.groups if group.selected]
             pending = sorted((group for group in selected if group.available
-                              and not any(i.cluster_id for i in group.islands)), key=_snap_order)
+                              and all(not i.cluster_id or i.cluster_id == i.snap_id for i in group.islands)),
+                             key=_snap_order)
             if len(pending) < 2:
                 return self.warn("Select at least two available islands outside clusters.")
-            vertices, memberships = {}, {}
+            vertices, memberships, clusters = {}, {}, {}
             merged = 0
             participants = set()
             locked = set()
@@ -173,21 +199,23 @@ class UVIT_OT_snap(_UVOperator, bpy.types.Operator):
                 if not aligned:
                     continue
                 group_id = target.key if isinstance(target.key, bytes) else data.group_token()
-                for island in target.islands:
-                    memberships[island.key] = data.membership(group_id, island.storage)
+                merged_groups = [target]
                 for source, targets in aligned:
                     vertices.update(targets)
-                    for island in source.islands:
+                    merged_groups.append(source)
+                # Matching tokens identify automatic clusters, including after reload.
+                for group in merged_groups:
+                    for island in group.islands:
                         memberships[island.key] = data.membership(group_id, island.storage)
-                    participants.add(source.key)
-                participants.add(target.key)
+                        clusters[island.key] = data.membership(group_id, island.cluster)
+                    participants.add(group.key)
                 merged += 1
             details = tr("Groups skipped: {count}", count=len(selected) - len(participants))
             if locked - participants:
                 details += f" · {tr('Locks')}: {len(locked - participants)}"
             if not merged:
                 return self.warn(f"{tr('No compatible matches found.')} {details}")
-            data.apply_changes(snapshot.islands, uv_targets=vertices, memberships=memberships)
+            _commit_snap(context, snapshot, memberships, clusters, vertices, group_id)
         except ValueError as error:
             return self.warn(str(error))
         self.report({"INFO"}, f"{tr('Snap groups created: {count}', count=merged)}. {details}")
@@ -208,7 +236,8 @@ class UVIT_OT_unsnap(_UVOperator, bpy.types.Operator):
             memberships = {island.key: b"" for group in available for island in group.islands}
             if not memberships:
                 return self.warn("No available Snap groups. Open all members of the group.")
-            data.apply_changes(snapshot.islands, memberships=memberships)
+            clusters = {i.key: b"" for group in available for i in group.islands if i.cluster_id == i.snap_id}
+            _commit_snap(context, snapshot, memberships, clusters)
         except ValueError as error:
             return self.warn(str(error))
         cleared = tr("Snap groups cleared: {count}", count=len(available))
@@ -428,62 +457,139 @@ class UVIT_OT_pack(_UVOperator, bpy.types.Operator):
         self._cleanup(context)
 
 
+_lock_flags = {}
+_pending_locks = set()
+
+
+def _refresh_locks():
+    """Keep live edit-mesh access outside Blender's panel drawing callbacks."""
+    if bpy.context.window_manager.is_interface_locked:
+        return .1
+    windows = {win.as_pointer(): win for win in bpy.context.window_manager.windows}
+    for key in _lock_flags.keys() - windows.keys():
+        del _lock_flags[key]
+    requested = _pending_locks.copy()
+    _pending_locks.clear()
+    for key in requested & windows.keys():
+        window = windows[key]
+        areas = [area for area in window.screen.areas if area.ui_type == "UV"]
+        if not areas:
+            continue
+        with bpy.context.temp_override(window=window, area=areas[0]):
+            context = bpy.context
+            if not data.is_uv_edit(context) or context.window_manager.uvit_runtime.running:
+                continue
+            try:
+                flags = data.selection_locks(context)
+            except (ReferenceError, RuntimeError):
+                # The edit session may have ended since the panel requested a refresh.
+                _lock_flags.pop(key, None)
+                continue
+        if flags != _lock_flags.get(key, 0):
+            _lock_flags[key] = flags
+            for area in areas:
+                area.tag_redraw()
+
+
+def _panel_locks(context):
+    key = context.window.as_pointer()
+    _pending_locks.add(key)
+    if not bpy.app.timers.is_registered(_refresh_locks):
+        bpy.app.timers.register(_refresh_locks, first_interval=.08)
+    return _lock_flags.get(key, 0)
+
+
+def _draw_packing(layout, context):
+    settings = context.scene.uvit_settings
+    runtime = context.window_manager.uvit_runtime
+    layout.use_property_split = True
+    layout.use_property_decorate = False
+    controls = layout.column()
+    controls.enabled = not runtime.running
+
+    pack = controls.box()
+    for key, label in (("scope", "Islands"), ("backend", "Compute"), ("passes", "Passes"),
+                       ("resolution", "Resolution")):
+        pack.prop(settings, key, text=tr(label), translate=False)
+    if settings.resolution == "CUSTOM":
+        pack.prop(settings, "texture_width", text=tr("Width (px)"), translate=False)
+        pack.prop(settings, "texture_height", text=tr("Height (px)"), translate=False)
+    pack.prop(settings, "gap", text=tr("Gap (px)"), translate=False)
+    pack.prop(settings, "border", text=tr("Border (px)"), translate=False)
+    # A custom icon on a Boolean prop replaces Blender's native checkbox.
+    scale = pack.split(factor=.4, align=True)
+    scale.use_property_split = False
+    symbol = scale.row()
+    symbol.alignment = "RIGHT"
+    symbol.label(text="", icon_value=icon_id("overall_scale"))
+    scale.prop(settings, "allow_scale", text=tr("Overall scale"), translate=False)
+    pack.operator_context = "INVOKE_DEFAULT"
+    pack.operator(UVIT_OT_pack.bl_idname, text=tr(UVIT_OT_pack.bl_label), translate=False,
+                  icon_value=icon_id("pack"))
+
+    snap = controls.box()
+    snap.prop(settings, "tolerance", text=tr("Tolerance"), translate=False)
+    snap.operator(UVIT_OT_select_similar.bl_idname, text=tr(UVIT_OT_select_similar.bl_label),
+                  translate=False, icon_value=icon_id("similar"))
+    row = snap.row(align=True)
+    row.operator(UVIT_OT_snap.bl_idname, text=tr(UVIT_OT_snap.bl_label), translate=False,
+                 icon_value=icon_id("snap"))
+    row.operator(UVIT_OT_unsnap.bl_idname, text=tr(UVIT_OT_unsnap.bl_label), translate=False,
+                 icon_value=icon_id("clear_snap"))
+
+    locks = controls.box()
+    locks.label(text=tr("Locks"), translate=False)
+    flags = 0 if runtime.running else _panel_locks(context)
+    for which, label, bit, icon in (("ROTATION", "Rotation", ROTATION, "lock_rotation"),
+                                    ("SCALE", "Size", SCALE, "lock_size"),
+                                    ("POSITION", "Position", POSITION, "lock_position")):
+        locked = bool(flags & bit)
+        locks.operator(UVIT_OT_lock.bl_idname, text=tr(label) + ("  ✓" if locked else ""),
+                       translate=False, icon_value=icon_id(icon), depress=locked).component = which
+
+    if runtime.running:
+        layout.progress(factor=runtime.progress, type="BAR", text=runtime.current)
+        layout.label(text=tr("Esc to cancel"), translate=False)
+    elif runtime.last_result:
+        for line in runtime.last_result.splitlines():
+            layout.label(text=line, translate=False)
+
+
 class UVIT_PT_tools(bpy.types.Panel):
     bl_label = "SARD UV Toolkit"
     bl_space_type = "IMAGE_EDITOR"
     bl_region_type = "UI"
     bl_category = "SARD UV Toolkit"
+    bl_options = {"HIDE_HEADER"}
 
     @classmethod
     def poll(cls, context):
         return data.is_uv_edit(context)
 
     def draw(self, context):
+        from . import bleed_ui, diagnostics, island_ui
+
         layout = self.layout
-        settings = context.scene.uvit_settings
-        runtime = context.window_manager.uvit_runtime
-        layout.use_property_split = True
         layout.use_property_decorate = False
-        controls = layout.column()
-        controls.enabled = not runtime.running
+        header, packing = layout.panel("uvit_packing", default_closed=False)
+        header.label(text=tr("Packing"), icon="UV", translate=False)
+        if packing:
+            _draw_packing(packing, context)
+            header, clusters = packing.panel("uvit_clusters", default_closed=True)
+            header.label(text=tr("UV Clusters"), icon="GROUP_UVS", translate=False)
+            if clusters:
+                island_ui.draw_clusters(clusters, context)
 
-        pack = controls.box()
-        for key, label in (("scope", "Islands"), ("backend", "Compute"), ("passes", "Passes"),
-                           ("resolution", "Resolution")):
-            pack.prop(settings, key, text=tr(label), translate=False)
-        if settings.resolution == "CUSTOM":
-            pack.prop(settings, "texture_width", text=tr("Width (px)"), translate=False)
-            pack.prop(settings, "texture_height", text=tr("Height (px)"), translate=False)
-        pack.prop(settings, "gap", text=tr("Gap (px)"), translate=False)
-        pack.prop(settings, "border", text=tr("Border (px)"), translate=False)
-        pack.prop(settings, "allow_scale", text=tr("Overall scale"), translate=False)
-        pack.operator_context = "INVOKE_DEFAULT"
-        pack.operator(UVIT_OT_pack.bl_idname, text=tr(UVIT_OT_pack.bl_label), translate=False, icon="UV")
+        header, checks = layout.panel("uvit_diagnostics", default_closed=True)
+        header.label(text=tr("Diagnostics"), icon="VIEWZOOM", translate=False)
+        if checks:
+            diagnostics.draw_summary(checks, context)
+            island_ui.draw_stretch(checks.box(), context)
+            diagnostics.draw_checks(checks.box(), context)
+            bleed_ui.draw_bleed(checks.box(), context)
 
-        snap = controls.box()
-        snap.prop(settings, "tolerance", text=tr("Tolerance"), translate=False)
-        snap.operator(UVIT_OT_select_similar.bl_idname, text=tr(UVIT_OT_select_similar.bl_label), translate=False)
-        row = snap.row(align=True)
-        row.operator(UVIT_OT_snap.bl_idname, text=tr(UVIT_OT_snap.bl_label), translate=False)
-        row.operator(UVIT_OT_unsnap.bl_idname, text=tr(UVIT_OT_unsnap.bl_label), translate=False)
-
-        locks = controls.box()
-        locks.label(text=tr("Locks"), translate=False)
-        flags = 0 if runtime.running else data.selection_locks(context)
-        for which, label, bit in (("ROTATION", "Rotation", ROTATION), ("SCALE", "Size", SCALE),
-                                  ("POSITION", "Position", POSITION)):
-            locked = bool(flags & bit)
-            locks.operator(UVIT_OT_lock.bl_idname, text=tr(label), translate=False,
-                           icon="LOCKED" if locked else "UNLOCKED", depress=locked).component = which
-
-        draw_language(controls, context)
-
-        if runtime.running:
-            layout.progress(factor=runtime.progress, type="BAR", text=runtime.current)
-            layout.label(text=tr("Esc to cancel"), translate=False)
-        elif runtime.last_result:
-            for line in runtime.last_result.splitlines():
-                layout.label(text=line, translate=False)
+        layout.separator()
+        draw_language(layout, context)
 
 
 _CLASSES = (
@@ -500,6 +606,10 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_refresh_locks):
+        bpy.app.timers.unregister(_refresh_locks)
+    _pending_locks.clear()
+    _lock_flags.clear()
     del bpy.types.WindowManager.uvit_runtime
     del bpy.types.Scene.uvit_settings
     for cls in reversed(_CLASSES):
